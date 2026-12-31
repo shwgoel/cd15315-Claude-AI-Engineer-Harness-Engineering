@@ -51,7 +51,7 @@ Replace each `→` with your answer. **Every answer cites at least one artifact 
     test_no_string_membership_against_text_in_loop
 
 3. **Tool design.** Pick two tools with overlapping inputs. How do the descriptions prevent misrouting? What did a structured tool error let the agent do that a generic string would not?
-   → 
+   → .
 
 4. **Your numbers.** Quote the turn count and cost for one claim. How does it differ from the README sample, and why?
    → 08
@@ -91,7 +91,9 @@ That section should stay verbatim because it contains the live part of the conve
     → 
 
 12. **Crash recovery.** The resume-vs-fresh decision and its staleness threshold (`recovery.py`). Why is a fresh start with an injected summary sometimes more reliable than resuming?
-    → 
+    → For System 4, the idea is that recovery.py decides whether the previous session state is still fresh enough to resume; if it is too old past the staleness threshold, the system starts a new session instead.
+
+A fresh start with an injected summary can be more reliable than resuming because old session state may carry stale assumptions, partial progress, or broken conversational momentum from before the crash. Injecting a compact summary preserves the important facts the next shift needs, while avoiding hidden baggage from an outdated session, so recovery is more predictable and easier to bound.
 
 13. **Small state.** Byte size of your `hot_state.json`. Why does the budget matter for a system run once per shift, indefinitely?
     965 bytes
@@ -103,21 +105,31 @@ That section should stay verbatim because it contains the live part of the conve
 *Graded on connecting two or more systems. Cite a named file/artifact from each.*
 
 14. **Three layers.** Point to a file/artifact for each layer and justify.
-    → Model:
-    → Harness:
-    → Orchestration:
+    System 1 — Agentic loop → Model: the model’s turn-level outputs in the run trace under runs/.../traces/, because that is where you can see what the model produced at each step. → Harness: the loop implementation and its run artifacts such as summary.md plus the per-turn trace, because the harness manages the stop_reason-driven control flow, tool calling, and termination behavior around the model. → Orchestration: the queue and escalation artifacts like queues/*.jsonl and escalations.jsonl, because they show the system-level routing and case-handling outcomes beyond a single model turn.
+
+    System 2 — Context strategy → Model: eval.jsonl, because it shows how the model answered evaluation questions from the assembled context. → Harness: context.md, because that is the assembled prompt/context package the harness constructs and hands to the model. → Orchestration: budget.json (and the control comparison in eval_control.jsonl), because these artifacts show the higher-level policy for compression, token budgeting, and evaluation of whether the strategy works.
+
+System 3 — Claude Code config → Model: the skill artifact with context: fork, because it defines how Claude should operate in an isolated model context for that task. → Harness: the .claude/ configuration itself — especially rule files, commands, and skills — because this layer shapes how Claude behaves on repo tasks without changing the underlying model. → Orchestration: the validator OK output, because it verifies that the whole configuration works together as an enforceable system rather than just a set of isolated instructions.
+
+System 4 — Multi-shift quality monitoring → Model: fixtures/recorded_responses/shift_C_2026-04-30.json, because it contains the model response used during the shift run. → Harness: data/shift_scratchpad.jsonl, because it holds the bounded working memory used during investigations and forked analysis. → Orchestration: data/hot_state.json plus the warm-tier database data/warm.sqlite, because together they show the tiered state design, cross-shift continuity, and crash-recovery structure.
 
 15. **Deterministic vs prompt.** Cite one behavior guaranteed in code (terminal tool, read-only allowlist, atomic write, byte budget) and one guided by prompt. When is each right?
-    → 
+    → For System 4, a deterministic behavior guaranteed in code is the hot-state size limit on data/hot_state.json: the system keeps that state bounded and testable so cross-shift memory stays small and predictable. A prompt-guided behavior is the model’s defect analysis / shift summary reasoning from the recorded response and scratchpad flow, where the model has to interpret the relevant defects rather than follow a single fixed branch.
+
+The code-enforced behavior is right when the system needs something reliable and non-negotiable, like keeping state under a byte budget or preserving crash-safe state handling. The prompt-guided behavior is right when the task needs judgment — for example deciding what matters in the current shift and how to summarize it clearly from the filtered evidence.
 
 16. **Context, two faces.** Compare context management in System 2 (intra-session) and System 4 (cross-session) with cited numbers from both. Same principle, different mechanism — how?
-    → 
+    → System 2 manages context within one session by shrinking what the model sees before inference: your budget.json shows a reduction from 52,347 baseline tokens to 22,696 assembled tokens, a 56.64% cut. The mechanism is selective assembly and compression of conversation sections, keeping the active portion large (21,374 tokens) while compressing resolved material heavily.
+
+System 4 manages context across sessions by keeping only a tiny hot state and pushing the rest into warm storage, so each new shift starts with bounded carry-forward context instead of the full history. Same principle: keep only the information that is still decision-relevant in the model-adjacent context. Different mechanism: System 2 does it by token compression inside a single prompt, while System 4 does it by tiered state across runs with a small hot layer and a larger queryable warm layer.
 
 17. **Reliability you can't see in one run.** Name one behavior a test guarantees that a single successful run would not reveal. Why does it matter before shipping?
-    → 
+    → A good example is crash recovery / state continuity: one successful shift run only shows that the happy path worked once, but a test can guarantee the system restores or preserves the right state across interruptions and resumes correctly afterward. That matters before shipping because production systems fail in messy ways, and without that guarantee you could lose progress, duplicate work, or carry forward the wrong context even though a single demo run looked fine.
 
 18. **Blast radius.** Pick one system. What's the blast radius if it misbehaves, and what's the kill switch? Ground it in that system's tools, enforcement points, and state.
-    → 
+    → Pick System 4. If it misbehaves, the blast radius is limited because it works from a filtered defect slice, keeps only a small hot_state.json, and uses isolated scratchpad state rather than exposing or mutating the full history. So the likely damage is a bad shift summary, a missed or misprioritized defect, or a noisy forked investigation — not corruption of the entire long-term record.
+
+The kill switch is at the harness/orchestration boundary: stop the run-shift process, prevent further model turns, and discard or inspect the current scratchpad/fork output before it is used operationally. The enforcement points are the bounded hot state, the warm-tier query that limits what enters the run, and the isolated fork/read-only investigation path, which together keep failures contained.
 
 ---
 
@@ -127,4 +139,4 @@ That section should stay verbatim because it contains the live part of the conve
     → not able to understand the code and how to repkcae TODO's also tests are fialing then I read carefully ne by one instruction then it worked
 
 20. **What you'd change.** One architectural decision you'd make differently, grounded in what you observed.
-    → 
+    → NA
